@@ -5,8 +5,7 @@ import { useLists } from "../hooks/useLists";
 const WishlistContext = createContext();
 
 function WishlistProvider({ children }) {
-    const { lists, savedAnimes, addToList, deleteFromList, createList } =
-        useLists();
+    const { lists, addToList, deleteFromList, createList } = useLists();
 
     // Default playlist for the heart button and sidebar favourites
     const watchlist =
@@ -19,17 +18,14 @@ function WishlistProvider({ children }) {
 
     // Filter saved entries for the default watchlist and map to expected shape
     const favouritesList = watchlist
-        ? savedAnimes
-              .filter((entry) => entry.list_id === watchlist.id)
-              .map((entry) => ({
-                  id: entry.anime_id,
-                  savedId: entry.id,
-                  image: entry.anime_image,
-                  title: {
-                      english: entry.anime_title,
-                      romaji: entry.anime_title,
-                  },
-              }))
+        ? Object.values(watchlist.animes || {}).map((entry) => ({
+              id: entry.anime_id,
+              image: entry.anime_image,
+              title: {
+                  english: entry.anime_title,
+                  romaji: entry.anime_title,
+              },
+          }))
         : [];
 
     async function handleAddElementsToFavourites(anime) {

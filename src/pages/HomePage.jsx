@@ -11,11 +11,7 @@ export default function HomePage() {
     const navigate = useNavigate();
     const [isUserDialogOpen, setIsUserDialogOpen] = useState(false);
 
-    const userName =
-        user?.user_metadata?.name ||
-        user?.user_metadata?.username ||
-        user?.email?.split("@")[0] ||
-        "User";
+    const userName = user?.displayName || user?.email?.split("@")[0] || "User";
     const userEmail = user?.email || "";
     const userInitial = (userName?.[0] || "U").toUpperCase();
 
@@ -48,7 +44,11 @@ export default function HomePage() {
                         onClick={toggleTheme}
                         title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
                     >
-                        {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+                        {theme === "dark" ? (
+                            <Sun size={18} />
+                        ) : (
+                            <Moon size={18} />
+                        )}
                     </button>
 
                     {user ? (
@@ -57,10 +57,16 @@ export default function HomePage() {
                             className={styles.userProfileBtn}
                             onClick={() => setIsUserDialogOpen(true)}
                         >
-                            <div className={styles.avatarCircle}>{userInitial}</div>
+                            <div className={styles.avatarCircle}>
+                                {userInitial}
+                            </div>
                             <div className={styles.userText}>
-                                <span className={styles.userName}>{userName}</span>
-                                <span className={styles.userEmail}>{userEmail}</span>
+                                <span className={styles.userName}>
+                                    {userName}
+                                </span>
+                                <span className={styles.userEmail}>
+                                    {userEmail}
+                                </span>
                             </div>
                         </button>
                     ) : (
@@ -81,7 +87,9 @@ export default function HomePage() {
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className={styles.dialogHeader}>
-                            <div className={`${styles.avatarCircle} ${styles.large}`}>
+                            <div
+                                className={`${styles.avatarCircle} ${styles.large}`}
+                            >
                                 {userInitial}
                             </div>
                             <div className={styles.dialogDetails}>
@@ -116,12 +124,16 @@ export default function HomePage() {
                     <h1 className={styles.heading}>
                         You watch anime.
                         <br />
-                        <span className={styles.gradientText}>AniTrack</span> keeps track of your journey.
+                        <span className={styles.gradientText}>
+                            AniTrack
+                        </span>{" "}
+                        keeps track of your journey.
                     </h1>
 
                     <p className={styles.description}>
-                        A focused, beautifully crafted dashboard that tracks your favorite series,
-                        seasonal releases, custom playlists, and recommendations in real time.
+                        A focused, beautifully crafted dashboard that tracks
+                        your favorite series, seasonal releases, custom
+                        playlists, and recommendations in real time.
                     </p>
 
                     <Link to="/app" className={styles.ctaBtn}>

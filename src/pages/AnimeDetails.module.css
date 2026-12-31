@@ -28,6 +28,12 @@
     margin-bottom: 24px;
 }
 
+.navActions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
 .backBtn,
 .favBtn {
     background-color: rgba(22, 25, 36, 0.85);
