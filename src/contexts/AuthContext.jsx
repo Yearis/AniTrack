@@ -1,6 +1,14 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useEffect, useReducer } from "react";
-import { supabase } from "../services/supabase";
+import {
+    createUserWithEmailAndPassword,
+    GoogleAuthProvider,
+    onAuthStateChanged,
+    signInWithEmailAndPassword,
+    signInWithPopup,
+    signOut,
+} from "firebase/auth";
+import { auth } from "../services/firebase";
 
 const AuthContext = createContext();
 
@@ -19,6 +27,10 @@ function reducer(state, action) {
     }
 }
 
+const oauthProviders = {
+    google: () => new GoogleAuthProvider(),
+};
+
 function AuthProvider({ children }) {
     const [state, dispatch] = useReducer(reducer, initialState);
 
@@ -26,53 +38,41 @@ function AuthProvider({ children }) {
 
     // as we talk to the session of the browser
     useEffect(() => {
-        supabase.auth.getSession().then(({ data: { session } }) => {
-            dispatch({ type: "setuser", payload: session?.user ?? null });
+        const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+            dispatch({ type: "setuser", payload: firebaseUser });
         });
 
-        const {
-            data: { subscription },
-        } = supabase.auth.onAuthStateChange((_event, session) => {
-            dispatch({ type: "setuser", payload: session?.user ?? null });
-        });
-
-        return () => subscription.unsubscribe();
+        return () => unsubscribe();
     }, []);
 
     // login
-    async function login(email, password) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-            email,
-            password,
-        });
-
-        if (error) throw error;
-
-        return data;
+    function login(email, password) {
+        return signInWithEmailAndPassword(auth, email, password);
     }
 
     // signup
-    async function signup(email, password) {
-        const { data, error } = await supabase.auth.signUp({
-            email,
-            password,
-        });
+    function signup(email, password) {
+        return createUserWithEmailAndPassword(auth, email, password);
+    }
 
-        if (error) throw error;
+    // oauth
+    function loginWithOAuth(provider) {
+        const createProvider = oauthProviders[provider];
 
-        return data;
+        if (!createProvider)
+            throw new Error(`Unsupported provider: ${provider}`);
+
+        return signInWithPopup(auth, createProvider());
     }
 
     // logout
-    async function logout() {
-        const { error } = await supabase.auth.signOut();
-
-        if (error) throw error;
+    function logout() {
+        return signOut(auth);
     }
 
     return (
         <AuthContext.Provider
-            value={{ user, isLoading, login, signup, logout }}
+            value={{ user, isLoading, login, signup, loginWithOAuth, logout }}
         >
             {children}
         </AuthContext.Provider>

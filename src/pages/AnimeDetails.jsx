@@ -1,4 +1,5 @@
-import { Heart, ArrowLeft } from "lucide-react";
+import { useState } from "react";
+import { Heart, ArrowLeft, Share2, Check } from "lucide-react";
 import { useAnimeDetails } from "../hooks/useAnimeDetails";
 import Loader from "../components/ui/Loader";
 import ErrorMessage from "../components/ui/ErrorMessage";
@@ -49,6 +50,7 @@ export default function AnimeDetails() {
 
     const { user } = useAuth();
     const navigate = useNavigate();
+    const [copied, setCopied] = useState(false);
 
     if (isLoading) return <Loader content="anime details" />;
     if (error) return <ErrorMessage message={error} />;
@@ -92,6 +94,27 @@ export default function AnimeDetails() {
         }
     }
 
+    async function handleShareClick() {
+        const shareUrl = `${window.location.origin}/app/anime/${item.id}`;
+
+        if (navigator.share) {
+            try {
+                await navigator.share({ title, url: shareUrl });
+                return;
+            } catch (err) {
+                if (err.name === "AbortError") return;
+            }
+        }
+
+        try {
+            await navigator.clipboard.writeText(shareUrl);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch (err) {
+            console.error("Failed to copy link:", err);
+        }
+    }
+
     return (
         <main className={styles.animeDetails}>
             {/* Anime Hero Section */}
@@ -103,7 +126,7 @@ export default function AnimeDetails() {
                         : "none",
                 }}
             >
-                {/* Back and Favourite Buttons */}
+                {/* Back, Share and Favourite Buttons */}
                 <div className={styles.nav}>
                     <Button
                         className={styles.backBtn}
@@ -113,17 +136,32 @@ export default function AnimeDetails() {
                         <ArrowLeft size={18} />
                     </Button>
 
-                    <Button
-                        className={styles.favBtn}
-                        onClick={handleFavouriteClick}
-                        title={isFavourite ? "Remove from watchlist" : "Add to watchlist"}
-                    >
-                        <Heart
-                            size={18}
-                            color={isFavourite ? "#ef4444" : "#ffffff"}
-                            fill={isFavourite ? "#ef4444" : "none"}
-                        />
-                    </Button>
+                    <div className={styles.navActions}>
+                        <Button
+                            className={styles.favBtn}
+                            onClick={handleShareClick}
+                            title={copied ? "Link copied!" : "Share anime"}
+                            aria-label="Share anime"
+                        >
+                            {copied ? (
+                                <Check size={18} color="#34d399" />
+                            ) : (
+                                <Share2 size={18} color="#ffffff" />
+                            )}
+                        </Button>
+
+                        <Button
+                            className={styles.favBtn}
+                            onClick={handleFavouriteClick}
+                            title={isFavourite ? "Remove from watchlist" : "Add to watchlist"}
+                        >
+                            <Heart
+                                size={18}
+                                color={isFavourite ? "#ef4444" : "#ffffff"}
+                                fill={isFavourite ? "#ef4444" : "none"}
+                            />
+                        </Button>
+                    </div>
                 </div>
 
                 {/* Poster and Anime Information */}

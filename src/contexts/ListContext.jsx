@@ -1,13 +1,26 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useEffect, useReducer } from "react";
-import { supabase } from "../services/supabase";
+import {
+    addDoc,
+    collection,
+    deleteField,
+    doc,
+    getDocs,
+    orderBy,
+    query,
+    serverTimestamp,
+    setDoc,
+    updateDoc,
+    deleteDoc,
+    getDoc,
+} from "firebase/firestore";
+import { db } from "../services/firebase";
 import { useAuth } from "../hooks/useAuth";
 
 const ListContext = createContext();
 
 const initialState = {
     lists: [],
-    savedAnimes: [],
     reviews: [],
     isLoading: false,
     error: "",
@@ -23,7 +36,6 @@ function reducer(state, action) {
                 ...state,
                 isLoading: false,
                 lists: action.payload.lists,
-                savedAnimes: action.payload.savedAnimes,
                 reviews: action.payload.reviews || [],
                 error: "",
             };
@@ -34,22 +46,48 @@ function reducer(state, action) {
                 lists: [...state.lists, action.payload],
             };
 
+        case "listUpdated":
+            return {
+                ...state,
+                lists: state.lists.map((list) =>
+                    list.id === action.payload.listId
+                        ? { ...list, name: action.payload.name }
+                        : list,
+                ),
+            };
+
+        case "listDeleted":
+            return {
+                ...state,
+                lists: state.lists.filter((list) => list.id !== action.payload),
+            };
+
         case "animeAdded":
             return {
                 ...state,
-                savedAnimes: [...state.savedAnimes, action.payload],
+                lists: state.lists.map((list) =>
+                    list.id === action.payload.listId
+                        ? {
+                              ...list,
+                              animes: {
+                                  ...(list.animes || {}),
+                                  [String(action.payload.entry.anime_id)]:
+                                      action.payload.entry,
+                              },
+                          }
+                        : list,
+                ),
             };
 
         case "animeDeleted":
             return {
                 ...state,
-                savedAnimes: state.savedAnimes.filter(
-                    (item) =>
-                        !(
-                            item.list_id === action.payload.listId &&
-                            item.anime_id === action.payload.animeId
-                        ),
-                ),
+                lists: state.lists.map((list) => {
+                    if (list.id !== action.payload.listId) return list;
+                    const updatedAnimes = { ...(list.animes || {}) };
+                    delete updatedAnimes[String(action.payload.animeId)];
+                    return { ...list, animes: updatedAnimes };
+                }),
             };
 
         case "reviewUpdated": {
@@ -83,7 +121,7 @@ function ListProvider({ children }) {
     const { user } = useAuth();
     const [state, dispatch] = useReducer(reducer, initialState);
 
-    const { lists, savedAnimes, reviews, isLoading, error } = state;
+    const { lists, reviews, isLoading, error } = state;
 
     // Fetch user lists & saved entries on mount / user change
     useEffect(() => {
@@ -96,31 +134,29 @@ function ListProvider({ children }) {
             dispatch({ type: "loading" });
 
             try {
-                const { data: listsData, error: listsError } = await supabase
-                    .from("lists")
-                    .select("*")
-                    .order("created_at", { ascending: true });
+                const listsQuery = query(
+                    collection(db, "users", user.uid, "lists"),
+                    orderBy("created_at", "asc"),
+                );
 
-                if (listsError) throw listsError;
-
-                const { data: savedData, error: savedError } = await supabase
-                    .from("saved")
-                    .select("*");
-
-                if (savedError) throw savedError;
-
-                const { data: reviewsData, error: reviewsError } = await supabase
-                    .from("reviews")
-                    .select("*");
-
-                if (reviewsError) throw reviewsError;
+                const [listsSnap, reviewsSnap] = await Promise.all([
+                    getDocs(listsQuery),
+                    getDocs(collection(db, "users", user.uid, "reviews")),
+                ]);
 
                 dispatch({
                     type: "dataLoaded",
                     payload: {
-                        lists: listsData || [],
-                        savedAnimes: savedData || [],
-                        reviews: reviewsData || [],
+                        lists: listsSnap.docs.map((d) => ({
+                            id: d.id,
+                            animes: {},
+                            ...d.data(),
+                        })),
+
+                        reviews: reviewsSnap.docs.map((d) => ({
+                            id: d.id,
+                            ...d.data(),
+                        })),
                     },
                 });
             } catch (err) {
@@ -150,15 +186,139 @@ function ListProvider({ children }) {
         }
 
         try {
-            const { data, error } = await supabase
-                .from("lists")
-                .insert([{ name: trimmedName }])
-                .select()
-                .single();
+            const docRef = await addDoc(
+                collection(db, "users", user.uid, "lists"),
+                {
+                    name: trimmedName,
+                    created_at: serverTimestamp(),
+                    animes: {},
+                },
+            );
 
-            if (error) throw error;
+            const data = { id: docRef.id, name: trimmedName, animes: {} };
 
             dispatch({ type: "listCreated", payload: data });
+
+            return data;
+        } catch (err) {
+            dispatch({ type: "rejected", payload: err.message });
+
+            throw err;
+        }
+    }
+
+    // Delete a list
+    async function deleteList(listId) {
+        if (!user) return;
+
+        try {
+            await deleteDoc(doc(db, "users", user.uid, "lists", listId));
+
+            dispatch({ type: "listDeleted", payload: listId });
+        } catch (err) {
+            dispatch({ type: "rejected", payload: err.message });
+
+            throw err;
+        }
+    }
+
+    // Update a list
+    async function updateList(listId, name) {
+        if (!user) return;
+
+        const trimmedName = name?.trim();
+
+        if (!trimmedName) {
+            throw new Error("List name cannot be empty.");
+        }
+
+        const exists = lists.some(
+            (l) =>
+                l.id !== listId &&
+                l.name.toLowerCase() === trimmedName.toLowerCase(),
+        );
+
+        if (exists) {
+            throw new Error(`A list named "${trimmedName}" already exists!`);
+        }
+
+        try {
+            await updateDoc(doc(db, "users", user.uid, "lists", listId), {
+                name: trimmedName,
+            });
+
+            dispatch({
+                type: "listUpdated",
+                payload: { listId, name: trimmedName },
+            });
+        } catch (err) {
+            dispatch({ type: "rejected", payload: err.message });
+
+            throw err;
+        }
+    }
+
+    // Share a snapshot of a list (returns the shareable URL)
+    async function shareList(listId) {
+        if (!user) return;
+
+        const list = lists.find((l) => l.id === listId);
+
+        if (!list) throw new Error("List not found.");
+
+        try {
+            await setDoc(doc(db, "sharedLists", listId), {
+                name: list.name,
+                animes: list.animes || {},
+                owner_id: user.uid,
+                owner_name:
+                    user.displayName || user.email?.split("@")[0] || "Someone",
+                created_at: serverTimestamp(),
+            });
+
+            return `${window.location.origin}/share/${listId}`;
+        } catch (err) {
+            dispatch({ type: "rejected", payload: err.message });
+
+            throw err;
+        }
+    }
+
+    // Import a shared list into the current user's lists
+    async function importSharedList(shareId) {
+        if (!user) throw new Error("Please log in to save this list.");
+
+        try {
+            const snap = await getDoc(doc(db, "sharedLists", shareId));
+
+            if (!snap.exists()) throw new Error("Shared list not found.");
+
+            const shared = snap.data();
+
+            // Avoid name collision with the user's existing lists
+            let newName = shared.name;
+
+            const exists = lists.some(
+                (l) => l.name.toLowerCase() === newName.toLowerCase(),
+            );
+
+            if (exists) newName = `${shared.name} (Shared)`;
+
+            const animes = shared.animes || {};
+
+            const docRef = await addDoc(
+                collection(db, "users", user.uid, "lists"),
+                {
+                    name: newName,
+                    created_at: serverTimestamp(),
+                    animes,
+                },
+            );
+
+            const data = { id: docRef.id, name: newName, animes };
+
+            dispatch({ type: "listCreated", payload: data });
+
             return data;
         } catch (err) {
             dispatch({ type: "rejected", payload: err.message });
@@ -171,29 +331,31 @@ function ListProvider({ children }) {
         if (!user) return;
 
         try {
-            const newEntry = {
-                list_id: listId,
+            const entry = {
                 anime_id: anime.id,
                 anime_title:
-                    anime.title?.english || anime.title?.romaji || anime.title,
+                    anime.title?.english ||
+                    anime.title?.romaji ||
+                    anime.title ||
+                    "",
                 anime_image:
                     anime.coverImage?.medium ||
                     anime.coverImage?.large ||
-                    anime.image,
+                    anime.image ||
+                    "",
             };
 
-            const { data, error } = await supabase
-                .from("saved")
-                .insert([newEntry])
-                .select()
-                .single();
+            await updateDoc(doc(db, "users", user.uid, "lists", listId), {
+                // key-value
+                [`animes.${String(anime.id)}`]: entry,
+            });
 
-            if (error) throw error;
+            dispatch({ type: "animeAdded", payload: { listId, entry } });
 
-            dispatch({ type: "animeAdded", payload: data });
-            return data;
+            return entry;
         } catch (err) {
             dispatch({ type: "rejected", payload: err.message });
+
             throw err;
         }
     }
@@ -203,12 +365,9 @@ function ListProvider({ children }) {
         if (!user) return;
 
         try {
-            const { error } = await supabase
-                .from("saved")
-                .delete()
-                .match({ list_id: listId, anime_id: animeId });
-
-            if (error) throw error;
+            await updateDoc(doc(db, "users", user.uid, "lists", listId), {
+                [`animes.${String(animeId)}`]: deleteField(),
+            });
 
             dispatch({
                 type: "animeDeleted",
@@ -234,23 +393,20 @@ function ListProvider({ children }) {
         if (!user) return;
 
         try {
-            const { data, error } = await supabase
-                .from("reviews")
-                .upsert(
-                    {
-                        user_id: user.id,
-                        anime_id: animeId,
-                        rating: rating,
-                    },
-                    { onConflict: "user_id, anime_id" },
-                )
-                .select()
-                .single();
+            const review = {
+                user_id: user.uid,
+                anime_id: animeId,
+                rating,
+            };
 
-            if (error) throw error;
+            await setDoc(
+                doc(db, "users", user.uid, "reviews", String(animeId)),
+                review,
+            );
 
-            dispatch({ type: "reviewUpdated", payload: data });
-            return data;
+            dispatch({ type: "reviewUpdated", payload: review });
+
+            return review;
         } catch (err) {
             dispatch({ type: "rejected", payload: err.message });
             throw err;
@@ -261,15 +417,18 @@ function ListProvider({ children }) {
         <ListContext.Provider
             value={{
                 lists,
-                savedAnimes,
                 reviews,
                 isLoading,
                 error,
                 createList,
+                updateList,
+                deleteList,
                 addToList,
                 deleteFromList,
                 toggleAnimeInList,
                 rateAnime,
+                shareList,
+                importSharedList,
             }}
         >
             {children}

@@ -3,11 +3,9 @@ import { Bookmark } from "lucide-react";
 import styles from "./DialogItem.module.css";
 
 export default function DialogItem({ item, anime }) {
-    const { savedAnimes, addToList, deleteFromList } = useLists();
+    const { addToList, deleteFromList } = useLists();
 
-    const isSelected = savedAnimes.some(
-        (s) => s.list_id === item.id && String(s.anime_id) === String(anime.id),
-    );
+    const isSelected = Boolean(item.animes?.[String(anime.id)]);
 
     function handleClick() {
         if (isSelected) {

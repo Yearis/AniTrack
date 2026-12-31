@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Outlet, useNavigate, useSearchParams } from "react-router";
 import { GENRES, FORMATS, STATUSES } from "../constants/filters";
 import { useTheme } from "../hooks/useTheme";
@@ -23,6 +23,15 @@ export default function AppLayout() {
     const format = searchParams.get("format") || "";
     const status = searchParams.get("status") || "";
 
+    // Keep local input state so cursor position never jumps during URL updates
+    const [inputValue, setInputValue] = useState(query);
+    const [prevQuery, setPrevQuery] = useState(query);
+
+    if (query !== prevQuery) {
+        setPrevQuery(query);
+        setInputValue(query);
+    }
+
     useKey("Space", () => {
         inputRef.current?.focus();
     });
@@ -35,14 +44,15 @@ export default function AppLayout() {
             newParams.delete(key);
         }
 
-        setSearchParams(newParams);
-
         const queryString = newParams.toString();
-        if (queryString) {
-            navigate(`/app?${queryString}`);
-        } else {
-            navigate("/app");
-        }
+        navigate(queryString ? `/app?${queryString}` : "/app", {
+            replace: key === "query",
+        });
+    }
+
+    function handleQueryChange(val) {
+        setInputValue(val);
+        updateSearchParam("query", val);
     }
 
     return (
@@ -64,8 +74,8 @@ export default function AppLayout() {
 
                         <SearchBar
                             ref={inputRef}
-                            query={query}
-                            setQuery={(val) => updateSearchParam("query", val)}
+                            query={inputValue}
+                            setQuery={handleQueryChange}
                         />
 
                         <div className={styles.filtersGroup}>
